@@ -77,12 +77,39 @@ def format_text_content(text):
     
     # Remove text patterns like 【hash†page_content】
     text = re.sub(r'【[^】]*】', '', text)
+
+    # Handle multi-line code blocks (```...```), minimal change
+    def code_block_replacer(match):
+        code = match.group(2)
+        lang = match.group(1) or ''
+        return f'<pre><code class="language-{lang}">{escape_html(code)}</code></pre>'
+    # Replace triple backtick code blocks first
+    text = re.sub(r'```([a-zA-Z0-9]*)\n([\s\S]*?)```', code_block_replacer, text)
     
-    # Handle markdown formatting before other replacements
-    # Non-greedy matches to handle multiple occurrences per line
-    text = re.sub(r'\*\*(.*?)\*\*', r'<strong>\1</strong>', text)
-    text = re.sub(r'_(.*?)_', r'<em>\1</em>', text)
-    text = re.sub(r'`(.*?)`', r'<code>\1</code>', text)  # Support inline code
+    # Regex to match URLs
+    url_pattern = re.compile(r'(https?://[^\s]+)')
+    segments = []
+    last_end = 0
+    # Split text into URL and non-URL segments
+    for match in url_pattern.finditer(text):
+        start, end = match.span()
+        # Non-URL segment
+        non_url = text[last_end:start]
+        # Apply markdown formatting to non-URL segment
+        non_url = re.sub(r'\*\*(.*?)\*\*', r'<strong>\1</strong>', non_url)
+        non_url = re.sub(r'_(.*?)_', r'<em>\1</em>', non_url)
+        non_url = re.sub(r'`(.*?)`', r'<code>\1</code>', non_url)
+        segments.append(non_url)
+        # URL segment (leave unchanged)
+        segments.append(match.group(1))
+        last_end = end
+    # Remainder after last URL
+    remainder = text[last_end:]
+    remainder = re.sub(r'\*\*(.*?)\*\*', r'<strong>\1</strong>', remainder)
+    remainder = re.sub(r'_(.*?)_', r'<em>\1</em>', remainder)
+    remainder = re.sub(r'`(.*?)`', r'<code>\1</code>', remainder)
+    segments.append(remainder)
+    text = ''.join(segments)
     
     # Handle special unicode characters
     text = text.replace("\u202f", " ")  # thin space
@@ -125,15 +152,14 @@ def format_text_content(text):
                     for cell in cells:
                         # Process cell content
                         cell_content = cell.strip()
-                        
                         # Escape HTML special chars before any replacements
                         cell_content = escape_html(cell_content)
-                        
                         # Handle markdown elements
                         cell_content = re.sub(r'\*\*(.*?)\*\*', r'<strong>\1</strong>', cell_content)
                         cell_content = re.sub(r'_(.*?)_', r'<em>\1</em>', cell_content)
                         cell_content = re.sub(r'`(.*?)`', r'<code>\1</code>', cell_content)
-                        
+                        # Make URLs clickable
+                        cell_content = re.sub(r'(https?://[^\s<]+)', r'<a href="\1" target="_blank">\1</a>', cell_content)
                         # Handle bullet points and line breaks
                         cell_content = cell_content.replace("\n", "<br>")
                         cell_content = cell_content.replace("•", "&#8226;")
